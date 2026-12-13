@@ -36,3 +36,11 @@ Manual fallback: if Yahoo is unreachable, put `SP500TR.csv`, `GSPC.csv`, `BRK-B.
 ## Data
 
 Price data comes from Yahoo Finance and is not committed. `data/`, the generated pages (`web/index.html`, `web/artifact.html`) and `output/` are gitignored; the commands above recreate them.
+
+## Not investment advice
+
+This project is for information and education only. It is not investment, financial, tax or legal advice, and nothing in it is a recommendation to buy, sell or hold any security. The figures come from third-party data that may contain errors, past returns do not predict future results, and the analysis ignores taxes, fees and trading costs. Do your own research or consult a qualified professional before making investment decisions.
+
+## License
+
+The code is licensed under the [GNU General Public License v3.0](LICENSE). The license covers the code only; market data fetched from Yahoo Finance remains subject to Yahoo's terms.
