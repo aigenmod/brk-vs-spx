@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Berkshire vs S&amp;P 500</title>
+<style>
+  :root {
+    --bg: #f7f3ec;
+    --surface: #fffdf9;
+    --text: #2b2622;
+    --muted: #6f665c;
+    --line: #e2dbcf;
+    --mask: #e6e0d5;
+    --accent: #1f4e79;
+    --brk: #9a5200;
+    --spx: #5b3a8c;
+    --bad: #b23a2c;
+    --shadow: rgba(43, 38, 34, 0.12);
+    --chart-ref: #b9ae9f;
+    --win: #c47a22;
+    --lose: #7d68b0;
+    /* heatmap ramps: loss .. gain, and S&P ahead .. Berkshire ahead */
+    --ret-1: #9e3a2f; --ret-2: #dc9479; --ret-3: #f4eee4; --ret-4: #86aecd; --ret-5: #1f4e79;
+    --diff-1: #5b3a8c; --diff-2: #ab9dd2; --diff-3: #f4eee4; --diff-4: #e6a650; --diff-5: #9a5200;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1b1916; --surface: #24211d; --text: #ece6dc; --muted: #a59b8e; --line: #3a352f; --mask: #36312b;
+      --accent: #8cc2ec; --brk: #e8a95a; --spx: #b9a3f0; --bad: #ef7d6a; --shadow: rgba(0, 0, 0, 0.45);
+      --chart-ref: #6f665c; --win: #d98e3a; --lose: #9c87d6;
+      --ret-1: #f08a6e; --ret-2: #9b4a3c; --ret-3: #2a2621; --ret-4: #3f6d94; --ret-5: #8cc2ec;
+      --diff-1: #b9a3f0; --diff-2: #66528f; --diff-3: #2a2621; --diff-4: #9c6226; --diff-5: #f2b664;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b1916; --surface: #24211d; --text: #ece6dc; --muted: #a59b8e; --line: #3a352f; --mask: #36312b;
+    --accent: #8cc2ec; --brk: #e8a95a; --spx: #b9a3f0; --bad: #ef7d6a; --shadow: rgba(0, 0, 0, 0.45);
+    --chart-ref: #6f665c; --win: #d98e3a; --lose: #9c87d6;
+    --ret-1: #f08a6e; --ret-2: #9b4a3c; --ret-3: #2a2621; --ret-4: #3f6d94; --ret-5: #8cc2ec;
+    --diff-1: #b9a3f0; --diff-2: #66528f; --diff-3: #2a2621; --diff-4: #9c6226; --diff-5: #f2b664;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  main { max-width: 1320px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 2px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  h3 { font-size: 15px; margin: 20px 0 6px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .tabs { display: flex; gap: 4px; margin: 16px 0 20px; border-bottom: 1px solid var(--line); }
+  .tabs button {
+    background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px;
+    font: inherit; color: var(--muted); cursor: pointer; margin-bottom: -1px;
+  }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
+  [hidden] { display: none !important; }
+
+  .headline { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: start; }
+  .big { font-size: 40px; font-weight: 650; line-height: 1.1; letter-spacing: -0.02em; color: var(--brk); }
+  .headline p { margin: 6px 0; }
+  .eras { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 10px; }
+  .eras div b { display: block; font-size: 18px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .byyear svg { display: block; width: 100%; height: auto; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: end; margin: 24px 0 18px; }
+  .control label, .control .lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .seg button { border: 0; background: none; padding: 6px 12px; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  .range { display: flex; align-items: center; gap: 8px; }
+  .range input { width: 160px; accent-color: var(--text); }
+
+  .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .panel { margin: 0; }
+  .panel figcaption { font-weight: 600; margin-bottom: 2px; }
+  .panel figcaption span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+  .plot { display: grid; grid-template-columns: 34px minmax(0, 1fr); grid-template-rows: auto auto; margin-top: 6px; }
+  .yaxis, .xaxis { position: relative; font-size: 11px; color: var(--muted); }
+  .yaxis span { position: absolute; right: 5px; transform: translateY(-50%); }
+  .xaxis { height: 18px; grid-column: 2; }
+  .xaxis span { position: absolute; top: 3px; transform: translateX(-50%); }
+  .cwrap { position: relative; aspect-ratio: 1; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); cursor: crosshair; touch-action: none; }
+  .cwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+  .marker { position: absolute; border: 1.5px solid var(--text); pointer-events: none; display: none; min-width: 5px; min-height: 5px; transform: translate(-50%, -50%); border-radius: 2px; }
+  .axis-title { font-size: 11px; color: var(--muted); }
+  .corner-note { position: absolute; left: 6%; bottom: 8%; font-size: 12px; color: var(--muted); pointer-events: none; }
+  .cbar { margin: 10px 0 0 34px; }
+  .cbar canvas { width: 100%; height: 10px; display: block; border-radius: 2px; }
+  .cbar .ticks { position: relative; height: 18px; font-size: 11px; color: var(--muted); }
+  .cbar .ticks span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+  .cbar .ticks span.first { transform: none; }
+  .cbar .ticks span.last { transform: translateX(-100%); }
+  .legend-ends { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+
+  #tip {
+    position: fixed; z-index: 10; pointer-events: none; display: none; max-width: min(380px, calc(100vw - 24px));
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    box-shadow: 0 6px 24px var(--shadow); font-size: 13px;
+  }
+  #tip table { border-collapse: collapse; margin-top: 6px; width: 100%; }
+  #tip td, #tip th { padding: 2px 0 2px 12px; text-align: right; font-variant-numeric: tabular-nums; }
+  #tip td:first-child, #tip th:first-child { text-align: left; padding-left: 0; }
+  #tip th { font-weight: 500; color: var(--muted); font-size: 12px; }
+  #tip tr.diff td { border-top: 1px solid var(--line); font-weight: 600; }
+
+  .tech { max-width: 900px; }
+  .tech table { border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+  .tech th, .tech td { padding: 4px 12px 4px 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .tech td.r, .tech th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .tech pre { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 13px; }
+  .tech code { font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  .off { color: var(--bad); font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .headline { grid-template-columns: 1fr; }
+    .big { font-size: 32px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Berkshire Hathaway vs the S&amp;P 500, every buy and sell date</h1>
+  <div class="muted small" id="subtitle"></div>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="all">Results</button>
+    <button role="tab" aria-selected="false" data-tab="since2010">Results after 2010</button>
+    <button role="tab" aria-selected="false" data-tab="tech">Technical details</button>
+  </div>
+
+  <section id="tab-all" class="view"></section>
+  <section id="tab-since2010" class="view" hidden></section>
+  <section id="tab-tech" class="tech" hidden></section>
+</main>
+<div id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const META = DATA.meta;
+const DAY = 864e5, YEAR_DAYS = 365.25;
+const SPX_NAME = { on: "S&P 500, dividends reinvested", off: "S&P 500, price only" };
+
+
+// ---- formatting ------------------------------------------------------------
+const MINUS = "−";
+function signed(x, digits) {
+  const a = Math.abs(x);
+  const str = a.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return (x < 0 && str !== (0).toFixed(digits) ? MINUS : x > 0 ? "+" : "") + str;
+}
+const pct = (x, d = 1) => signed(x * 100, Math.abs(x) >= 10 ? 0 : d) + "%";
+const pp = (x, d = 1) => signed(x * 100, Math.abs(x) >= 10 ? 0 : d) + " pp";
+const fmtDate = d => d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+const fmtMonth = d => d.toLocaleDateString("en-US", { year: "numeric", month: "short", timeZone: "UTC" });
+
+// ---- color -----------------------------------------------------------------
+// Heatmap colors come from the CSS tokens so they follow the light/dark theme.
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function hexRgb(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function makeLut(pal) {
+  const stops = pal.map(hexRgb), lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = (i / 255) * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(t)), f = t - k;
+    for (let c = 0; c < 3; c++) lut[i * 3 + c] = stops[k][c] + (stops[k + 1][c] - stops[k][c]) * f;
+  }
+  return lut;
+}
+let LUT, MASK_RGB;
+function loadTheme() {
+  const ramp = k => [1, 2, 3, 4, 5].map(i => cssVar(`--${k}-${i}`));
+  LUT = { ret: makeLut(ramp("ret")), diff: makeLut(ramp("diff")) };
+  MASK_RGB = hexRgb(cssVar("--mask"));
+}
+loadTheme();
+const clamp1 = u => Math.max(-1, Math.min(1, u));
+
+// Scales map a value to u in [-1, 1]; ticks are [value, label]. The annualized scales are
+// shared by every view; the cumulative ones depend on how long the period is (see VIEWS).
+const LN_NEG = Math.log(0.4);
+const ANN_RET = { lut: "ret", unit: v => clamp1(v / 0.3),
+  ticks: [[-0.3, MINUS + "30%"], [-0.15, MINUS + "15%"], [0, "0%"], [0.15, "+15%"], [0.3, "+30%"]] };
+const ANN_DIFF = { lut: "diff", unit: v => clamp1(v / 0.2),
+  ticks: [[-0.2, MINUS + "20"], [-0.1, MINUS + "10"], [0, "0"], [0.1, "+10"], [0.2, "+20"]] };
+function cumScales(c) {
+  const lnPos = Math.log(1 + c.cumMax);
+  return {
+    cumRet: { lut: "ret", unit: x => (x < 0 ? -Math.min(1, x / LN_NEG) : Math.min(1, x / lnPos)), ticks: c.cumTicks },
+    cumDiffPP: { lut: "diff", unit: v => clamp1(Math.sign(v) * Math.log10(1 + Math.abs(v) / 0.1) / c.ppDecades), ticks: c.ppTicks },
+    ratio: { lut: "diff", unit: x => clamp1(x / Math.log(c.ratioMax)), ticks: c.ratioTicks },
+  };
+}
+const pctTick = x => [Math.log(1 + x), (x < 0 ? MINUS : x > 0 ? "+" : "") + (x === 0 ? "0" : Math.abs(x * 100).toLocaleString("en-US") + "%")];
+const ppTick = x => [x, (x < 0 ? MINUS : x > 0 ? "+" : "") + Math.abs(x * 100).toLocaleString("en-US")];
+const ratioTick = (x, label) => [Math.log(x), "×" + label];
+
+const VIEWS = [
+  { id: "all", data: DATA.monthly, firstYear: 1990, tickStep: 5,
+    eras: [["1990s", 2000], ["2000s", 2010], ["2010 on", Infinity]],
+    cumMax: 100, cumTicks: [-0.5, 0, 1, 10, 100].map(pctTick),
+    ppDecades: 3, ppTicks: [-10, -1, 0, 1, 10].map(ppTick),
+    ratioMax: 10, ratioTicks: [ratioTick(0.1, "0.1"), ratioTick(1 / 3, "0.33"), ratioTick(1, "1"), ratioTick(3, "3"), ratioTick(10, "10")] },
+  { id: "since2010", data: DATA.monthly_since_2010, firstYear: 2010, tickStep: 2,
+    eras: [["2010–14", 2015], ["2015–19", 2020], ["2020 on", Infinity]],
+    cumMax: 10, cumTicks: [-0.5, 0, 1, 3, 10].map(pctTick),
+    ppDecades: 2, ppTicks: [-1, -0.1, 0, 0.1, 1, 10].map(ppTick),
+    ratioMax: 3, ratioTicks: [ratioTick(1 / 3, "0.33"), ratioTick(0.5, "0.5"), ratioTick(1, "1"), ratioTick(2, "2"), ratioTick(3, "3")] },
+];
+
+function median(arr) {
+  if (!arr.length) return NaN;
+  const a = Float64Array.from(arr).sort(), m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+const tip = document.getElementById("tip");
+const views = [];
+function hideTip() { tip.style.display = "none"; for (const v of views) v.hideMarkers(); }
+
+// ---- one results view (headline, controls, three heatmaps) -------------------
+function createView(cfg) {
+  const root = document.getElementById("tab-" + cfg.id);
+  const M = cfg.data, N = M.dates.length;
+  const dates = M.dates.map(s => new Date(s + "T00:00:00Z"));
+  const dayNum = dates.map(d => d.getTime() / DAY);
+  const L = {};
+  for (const k of ["spx_tr", "spx_px", "brk"]) L[k] = Float64Array.from(M[k], Math.log);
+  const SCALES = { annRet: ANN_RET, annDiff: ANN_DIFF, ...cumScales(cfg) };
+
+  const state = { metric: "ann", div: "on", diff: "pp", minHold: 1 };
+  const spxKey = () => (state.div === "on" ? "spx_tr" : "spx_px");
+  const spxName = () => SPX_NAME[state.div];
+
+  const held = (b, s) => (dayNum[s] - dayNum[b]) / YEAR_DAYS;
+  const logRet = (k, b, s) => L[k][s] - L[k][b];
+  const cum = (k, b, s) => Math.expm1(logRet(k, b, s));
+  const ann = (k, b, s) => Math.expm1(logRet(k, b, s) / held(b, s));
+  const minHoldOk = (b, s) => held(b, s) >= Math.max(state.minHold, 1e-9);
+
+  const hold = `minhold-${cfg.id}`;
+  root.innerHTML = `
+    <div class="headline">
+      <div>
+        <div class="big num" data-el="share"></div>
+        <p data-el="text"></p>
+        <p class="muted small" data-el="median"></p>
+        <div class="eras" data-el="eras"></div>
+      </div>
+      <div class="card">
+        <div class="small"><b>Share of pairs Berkshire won, by buy year</b></div>
+        <div class="byyear" data-el="byyear"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="control"><span class="lbl">Metric</span>
+        <div class="seg" data-key="metric"><button data-v="ann">Annualized %</button><button data-v="cum">Cumulative %</button></div></div>
+      <div class="control"><span class="lbl">S&amp;P dividends</span>
+        <div class="seg" data-key="div"><button data-v="on">Reinvested</button><button data-v="off">Price only</button></div></div>
+      <div class="control" data-el="ctl-diff"><span class="lbl">Difference as</span>
+        <div class="seg" data-key="diff"><button data-v="pp">Percentage points</button><button data-v="ratio">Ending-value ratio</button></div></div>
+      <div class="control">
+        <label for="${hold}">Minimum hold <span data-el="hold-scope"></span></label>
+        <div class="range"><input id="${hold}" type="range" min="0" max="10" step="0.5" value="1"><span class="num" data-el="hold-out"></span></div>
+      </div>
+    </div>
+    <div class="panels" data-el="panels"></div>
+    <p class="muted small">Each cell is one pair of month-end closes: buy date on the vertical axis (${cfg.firstYear} at the top), sell date on the horizontal axis.
+      Below the diagonal, sell would come before buy, so those cells are empty. Gray cells are holds shorter than the minimum. Hover or tap a cell for the exact numbers.</p>`;
+  const el = name => root.querySelector(`[data-el="${name}"]`);
+
+  // panels
+  const panels = [0, 1, 2].map(() => {
+    const fig = document.createElement("figure");
+    fig.className = "panel";
+    fig.innerHTML = `
+      <figcaption><b class="t"></b><span class="s"></span></figcaption>
+      <div class="plot">
+        <div class="yaxis"></div>
+        <div class="cwrap"><canvas width="${N}" height="${N}"></canvas><div class="marker"></div>
+          <div class="corner-note">sell before buy</div></div>
+        <div class="xaxis"></div>
+      </div>
+      <div class="axis-title" style="margin-left:34px">buy date ↓ &nbsp;·&nbsp; sell date →</div>
+      <div class="cbar"><canvas width="256" height="1"></canvas><div class="ticks"></div><div class="legend-ends"></div></div>`;
+    el("panels").appendChild(fig);
+    return {
+      title: fig.querySelector(".t"), sub: fig.querySelector(".s"),
+      canvas: fig.querySelector(".cwrap canvas"), wrap: fig.querySelector(".cwrap"),
+      marker: fig.querySelector(".marker"), yaxis: fig.querySelector(".yaxis"), xaxis: fig.querySelector(".xaxis"),
+      cbar: fig.querySelector(".cbar canvas"), ticks: fig.querySelector(".cbar .ticks"), ends: fig.querySelector(".legend-ends"),
+    };
+  });
+
+  // year ticks every cfg.tickStep years, placed at the first month-end of that year
+  for (let i = 0; i < N; i++) {
+    const y = dates[i].getUTCFullYear();
+    if (y % cfg.tickStep !== 0 || (i > 0 && dates[i - 1].getUTCFullYear() === y)) continue;
+    const f = ((i + 0.5) / N) * 100;
+    for (const p of panels) {
+      p.yaxis.insertAdjacentHTML("beforeend", `<span style="top:${f}%">${y}</span>`);
+      p.xaxis.insertAdjacentHTML("beforeend", `<span style="left:${f}%">${y}</span>`);
+    }
+  }
+
+  // value(b, s) returns a number in the scale's units, or null for a short-hold mask.
+  function panelSpecs() {
+    const sk = spxKey(), annMode = state.metric === "ann";
+    const one = k => annMode
+      ? { scale: "annRet", sub: "Annualized return", value: (b, s) => (minHoldOk(b, s) ? ann(k, b, s) : null) }
+      : { scale: "cumRet", sub: "Cumulative return, log color scale", value: (b, s) => logRet(k, b, s) };
+    let diff;
+    if (annMode) diff = { scale: "annDiff", sub: "Annualized return difference, percentage points",
+      value: (b, s) => (minHoldOk(b, s) ? ann("brk", b, s) - ann(sk, b, s) : null) };
+    else if (state.diff === "pp") diff = { scale: "cumDiffPP", sub: "Cumulative return difference, pp, log color scale",
+      value: (b, s) => cum("brk", b, s) - cum(sk, b, s) };
+    else diff = { scale: "ratio", sub: "Ending value of $1 in Berkshire ÷ $1 in the S&P",
+      value: (b, s) => logRet("brk", b, s) - logRet(sk, b, s) };
+    return [
+      { title: spxName(), ...one(sk) },
+      { title: "Berkshire Hathaway B", ...one("brk") },
+      { title: "Berkshire − S&P 500", ends: ["S&P ahead", "Berkshire ahead"], ...diff },
+    ];
+  }
+
+  function drawPanels() {
+    panelSpecs().forEach((spec, n) => {
+      const p = panels[n], scale = SCALES[spec.scale], lut = LUT[scale.lut];
+      p.title.textContent = spec.title;
+      p.sub.textContent = spec.sub;
+      const ctx = p.canvas.getContext("2d"), img = ctx.createImageData(N, N), px = img.data;
+      for (let b = 0; b < N; b++) {
+        for (let s = b + 1; s < N; s++) {
+          const o = (b * N + s) * 4, v = spec.value(b, s);
+          let r, g, bl;
+          if (v === null || !isFinite(v)) [r, g, bl] = MASK_RGB;
+          else {
+            const li = Math.round((scale.unit(v) + 1) * 127.5) * 3;
+            r = lut[li]; g = lut[li + 1]; bl = lut[li + 2];
+          }
+          px[o] = r; px[o + 1] = g; px[o + 2] = bl; px[o + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      drawColorbar(p, scale, spec.ends);
+    });
+  }
+
+  function drawColorbar(p, scale, ends) {
+    const lut = LUT[scale.lut], ctx = p.cbar.getContext("2d"), img = ctx.createImageData(256, 1);
+    for (let i = 0; i < 256; i++) {
+      img.data[i * 4] = lut[i * 3]; img.data[i * 4 + 1] = lut[i * 3 + 1]; img.data[i * 4 + 2] = lut[i * 3 + 2]; img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    p.ticks.innerHTML = scale.ticks.map(([v, label], i, a) => {
+      const f = ((scale.unit(v) + 1) / 2) * 100;
+      const cls = i === 0 && f < 4 ? "first" : i === a.length - 1 && f > 96 ? "last" : "";
+      return `<span class="${cls}" style="left:${f}%">${label}</span>`;
+    }).join("");
+    p.ends.innerHTML = ends ? `<span>← ${ends[0]}</span><span>${ends[1]} →</span>` : "";
+  }
+
+  // headline
+  function drawHeadline() {
+    const sk = spxKey();
+    let wins = 0, total = 0;
+    const edges = [], byYear = new Map(), era = cfg.eras.map(([name, before]) => ({ name, before, wins: 0, total: 0 }));
+    for (let b = 0; b < N; b++) {
+      // the last close of the year before firstYear is the "start of firstYear" buy point
+      const by = Math.max(dates[b].getUTCFullYear(), cfg.firstYear);
+      const e = era.find(x => by < x.before);
+      for (let s = b + 1; s < N; s++) {
+        if (!minHoldOk(b, s)) continue;
+        const win = logRet("brk", b, s) > logRet(sk, b, s) ? 1 : 0;
+        wins += win; total++;
+        edges.push(ann("brk", b, s) - ann(sk, b, s));
+        if (!byYear.has(by)) byYear.set(by, [0, 0]);
+        const c = byYear.get(by); c[0] += win; c[1]++;
+        e.wins += win; e.total++;
+      }
+    }
+    const holdTxt = state.minHold > 0 ? `held at least ${state.minHold} year${state.minHold === 1 ? "" : "s"}` : "of any length";
+    el("share").textContent = total ? `${Math.round((wins / total) * 100)}%` : "–";
+    el("text").innerHTML =
+      `of buy/sell pairs ${holdTxt}: that's how often <b>Berkshire beat the ${spxName()}</b>. ` +
+      `Pairs are month-end closes, ${fmtMonth(dates[0])} to ${fmtDate(dates[N - 1])} (${total.toLocaleString("en-US")} pairs).`;
+    el("median").textContent = total ? `Median annualized edge across those pairs: ${pp(median(edges))} a year for Berkshire.` : "";
+    el("eras").innerHTML = era.filter(x => x.total)
+      .map(x => `<div><span class="muted small">Bought in ${x.name}</span><b class="num">${Math.round((x.wins / x.total) * 100)}%</b></div>`).join("");
+    drawByYear(byYear);
+  }
+
+  function drawByYear(byYear) {
+    const years = [...byYear.keys()].sort((a, b) => a - b);
+    const W = 560, H = 170, padL = 34, padR = 16, padB = 22, padT = 8, w = W - padL - padR, h = H - padB - padT;
+    if (!years.length) { el("byyear").innerHTML = ""; return; }
+    const y0 = years[0], span = years[years.length - 1] - y0 + 1, bw = w / span;
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Share of pairs Berkshire won by buy year">`;
+    for (const [v, lab] of [[0, "0%"], [0.5, "50%"], [1, "100%"]]) {
+      const y = padT + h * (1 - v);
+      svg += `<line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" style="stroke:var(${v === 0.5 ? "--chart-ref" : "--line"})" ${v === 0.5 ? 'stroke-dasharray="3 3"' : ""}/>` +
+        `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="11" style="fill:var(--muted)">${lab}</text>`;
+    }
+    for (const yr of years) {
+      const [wn, t] = byYear.get(yr), v = wn / t, x = padL + (yr - y0) * bw;
+      const top = padT + h * (1 - v);
+      svg += `<rect x="${x + 1}" y="${top}" width="${Math.max(1, bw - 2)}" height="${padT + h - top}" rx="1.5" style="fill:var(${v >= 0.5 ? "--win" : "--lose"})">` +
+        `<title>${yr}: Berkshire won ${Math.round(v * 100)}% of ${t.toLocaleString("en-US")} pairs</title></rect>`;
+      if (yr % cfg.tickStep === 0) svg += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="11" style="fill:var(--muted)">${yr}</text>`;
+    }
+    el("byyear").innerHTML = svg + "</svg>";
+  }
+
+  // tooltip
+  function cellAt(p, ev) {
+    const r = p.wrap.getBoundingClientRect();
+    const s = Math.floor(((ev.clientX - r.left) / r.width) * N), b = Math.floor(((ev.clientY - r.top) / r.height) * N);
+    return b >= 0 && s < N && s > b ? [b, s] : null;
+  }
+  function showTip(ev, b, s) {
+    const row = (name, k) => `<tr><td>${name}</td><td>${pct(ann(k, b, s))}</td><td>${pct(cum(k, b, s))}</td></tr>`;
+    const sk = spxKey(), short = !minHoldOk(b, s);
+    tip.innerHTML =
+      `<div><b>Buy</b> ${fmtDate(dates[b])} → <b>Sell</b> ${fmtDate(dates[s])}</div>` +
+      `<div class="muted">${held(b, s).toFixed(1)} years held${short && state.metric === "ann" ? " (below minimum hold, grayed out)" : ""}</div>` +
+      `<table><tr><th></th><th>Annualized</th><th>Cumulative</th></tr>` +
+      row("S&P 500, dividends", "spx_tr") + row("S&P 500, price only", "spx_px") + row("Berkshire B", "brk") +
+      `<tr class="diff"><td>BRK − S&P${state.div === "on" ? "" : " (price)"}</td><td>${pp(ann("brk", b, s) - ann(sk, b, s))}</td>` +
+      `<td>${pp(cum("brk", b, s) - cum(sk, b, s))}</td></tr></table>` +
+      `<div class="muted small" style="margin-top:4px">$1 in Berkshire ended at ${(Math.exp(logRet("brk", b, s) - logRet(sk, b, s))).toFixed(2)}× the S&P's ending value</div>`;
+    tip.style.display = "block";
+    const pad = 14, tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = ev.clientX + pad, y = ev.clientY + pad;
+    if (x + tw > innerWidth - 8) x = ev.clientX - tw - pad;
+    if (y + th > innerHeight - 8) y = ev.clientY - th - pad;
+    tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+    for (const q of panels) {
+      q.marker.style.display = "block";
+      q.marker.style.left = ((s + 0.5) / N) * 100 + "%";
+      q.marker.style.top = ((b + 0.5) / N) * 100 + "%";
+      q.marker.style.width = q.marker.style.height = Math.max(5, (q.wrap.clientWidth / N) * 3) + "px";
+    }
+  }
+  for (const p of panels) {
+    const move = ev => { const c = cellAt(p, ev); c ? showTip(ev, ...c) : hideTip(); };
+    p.wrap.addEventListener("pointermove", move);
+    p.wrap.addEventListener("pointerdown", move);
+    p.wrap.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hideTip(); });
+  }
+
+  // controls
+  function syncControls() {
+    root.querySelectorAll(".seg").forEach(seg => {
+      seg.querySelectorAll("button").forEach(btn => btn.setAttribute("aria-pressed", String(state[seg.dataset.key] === btn.dataset.v)));
+    });
+    el("ctl-diff").hidden = state.metric !== "cum";
+    el("hold-out").textContent = state.minHold === 0 ? "none" : `${state.minHold} yr`;
+    el("hold-scope").textContent = state.metric === "ann" ? "(chart & headline)" : "(headline only)";
+  }
+  function redraw() { syncControls(); drawPanels(); drawHeadline(); }
+  root.querySelectorAll(".seg").forEach(seg => seg.addEventListener("click", ev => {
+    const btn = ev.target.closest("button");
+    if (!btn || state[seg.dataset.key] === btn.dataset.v) return;
+    state[seg.dataset.key] = btn.dataset.v;
+    redraw();
+  }));
+  document.getElementById(hold).addEventListener("input", ev => { state.minHold = +ev.target.value; redraw(); });
+
+  redraw();
+  return {
+    redrawPanels: drawPanels,
+    hideMarkers: () => { for (const q of panels) q.marker.style.display = "none"; },
+  };
+}
+
+document.addEventListener("pointerdown", ev => { if (!ev.target.closest(".cwrap")) hideTip(); });
+
+document.querySelectorAll(".tabs button").forEach(btn => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b === btn)));
+  document.querySelectorAll("main > section").forEach(sec => { sec.hidden = sec.id !== "tab-" + btn.dataset.tab; });
+  hideTip();
+}));
+
+// ---- technical details -----------------------------------------------------
+function drawTech() {
+  const sp = META.splice, al = META.alignment, cg = META.full_period_cagr_pct, s10 = META.since_2010;
+  const dl = META.downloaded_at ? fmtDate(new Date(META.downloaded_at)) : "unknown";
+  const off = (a, b) => (b == null ? "" : Math.abs(a - b) > 0.1 ? "off" : "");
+  const cell = (a, b) => `<td class="r ${off(a, b)}">${a.toFixed(2)}</td>`;
+  const rows = META.calendar_years.map(r => `<tr><td>${r.year}</td>` +
+    cell(r.spx_tr, r.ref_spx_tr) + `<td class="r">${r.ref_spx_tr?.toFixed(1) ?? "–"}</td>` +
+    cell(r.brk_a, r.ref_brk) + `<td class="r">${r.ref_brk?.toFixed(1) ?? "–"}</td>` +
+    `<td class="r">${r.brk.toFixed(2)}</td><td class="r">${r.spx_px.toFixed(2)}</td></tr>`).join("");
+  const gaps = al.gaps_over_4_days.map(g => `<li>${g.after} → ${g.before} (${g.calendar_days} calendar days)</li>`).join("");
+  const dropped = Object.keys(al.dates_dropped_not_in_all_series).length;
+
+  document.getElementById("tab-tech").innerHTML = `
+  <h2>Data</h2>
+  <table>
+    <tr><th>Series</th><th>Ticker</th><th>Used for</th></tr>
+    <tr><td>S&amp;P 500 total return</td><td><code>^SP500TR</code></td><td>S&amp;P with dividends reinvested</td></tr>
+    <tr><td>S&amp;P 500 price</td><td><code>^GSPC</code></td><td>S&amp;P without dividends</td></tr>
+    <tr><td>Berkshire Class B</td><td><code>BRK-B</code></td><td>Berkshire from ${sp.date}, split-adjusted close</td></tr>
+    <tr><td>Berkshire Class A</td><td><code>BRK-A</code></td><td>Berkshire before ${sp.date} (spliced, see below)</td></tr>
+  </table>
+  <p>Source: ${META.source}, downloaded ${dl}. Daily closes ${META.first_date} to ${META.last_date}
+    (${META.n_daily.toLocaleString("en-US")} trading days). Berkshire pays no dividend, so its close is its total return.</p>
+
+  <h2>Splicing BRK-A into BRK-B</h2>
+  <pre>BRK_B_spliced(t) = BRK_A(t) / ${sp.factor}   for t &lt; ${sp.date}
+BRK_B_spliced(t) = BRK_B(t)            for t ≥ ${sp.date}</pre>
+  <p>Yahoo restates BRK-B history for the January 2010 50:1 split, so one B share is 1/1500 of an A share throughout.
+    The constant factor doesn't change any return; it only keeps the level series continuous.</p>
+  <p><b>Overlap check</b> (${sp.overlap_days.toLocaleString("en-US")} days with both classes): median BRK-A / BRK-B = <b>${sp.ratio_median}</b>,
+    range ${sp.ratio_min} to ${sp.ratio_max}. Largest deviation from 1500: ${sp.max_abs_dev_pct}% on ${sp.max_abs_dev_date};
+    99% of days are within ${sp.p99_abs_dev_pct}%. The B shares can be converted to A only in one direction, so B occasionally trades a few
+    percent below A/1500 (mostly 1996–2000 and early 2009). This is why BRK-B calendar-year returns after 1996 differ slightly from the A-share figures Berkshire publishes.</p>
+
+  <h2>Alignment</h2>
+  <p>All series are inner-joined on common trading days with no forward-filling. ${dropped} date${dropped === 1 ? " was" : "s were"} dropped for missing
+    in at least one series. Gaps longer than 4 calendar days (market closures):</p>
+  <ul>${gaps}</ul>
+  <p>The first point is the last close of 1989 (${META.first_date}), so "buy at the start of 1990" means buying at that close.</p>
+
+  <h2>Formulas</h2>
+  <p>With P(t) the close (price or total-return index) on day t, buying at the close of b and selling at the close of s (s &gt; b):</p>
+  <pre>Cumulative   R(b, s) = P(s) / P(b) − 1
+Annualized   A(b, s) = (P(s) / P(b)) ^ (365.25 / calendar days held) − 1
+In logs      ln(1 + R(b, s)) = ln P(s) − ln P(b)</pre>
+  <p>The page computes every cell in the browser from the level series alone. Berkshire vs S&amp;P is
+    A<sub>BRK</sub> − A<sub>S&amp;P</sub> in percentage points (annualized view), R<sub>BRK</sub> − R<sub>S&amp;P</sub> in percentage points
+    (cumulative view), or the ending-value ratio (1 + R<sub>BRK</sub>) / (1 + R<sub>S&amp;P</sub>). "Berkshire won" means a higher return over the same
+    hold, which is the same test in every view.</p>
+
+  <h2>Grid, masking and color</h2>
+  <ul>
+    <li>Grid: month-end closes, ${META.n_monthly} × ${META.n_monthly} cells. The last point is the latest close (${META.last_date}), which may fall mid-month.</li>
+    <li>Cells with sell ≤ buy are blank. In the annualized view, holds shorter than the minimum (default 1 year) are gray because annualizing short holds blows up.
+      The minimum hold also filters the pairs counted in the headline.</li>
+    <li>Annualized color scale is fixed at ±30% (difference: ±20 pp) so panels and toggles stay comparable; values beyond are clipped.</li>
+    <li>Cumulative color uses ln(1 + R), clipped at −60% and +10,000%. The two sides use different spans, so equal color intensity doesn't mean equal size above and below zero.
+      The cumulative pp difference uses a signed log scale.</li>
+  </ul>
+
+  <h2>Results after 2010</h2>
+  <p>The second results tab repeats the analysis on a subset of the same data: month-end closes from the last close of 2009
+    (${s10.first_date}) to ${META.last_date}, ${s10.n_monthly} × ${s10.n_monthly} cells. The levels are identical to the full series, so every cell in this tab
+    equals the matching cell in the full-period tab. Only the window, the year ticks (every 2 years) and some color limits change, so the recent years fill the chart.</p>
+  <ul>
+    <li>Annualized color limits are unchanged (±30%, difference ±20 pp), so the two tabs compare directly in that view.</li>
+    <li>Cumulative color is clipped at −60% and +1,000% (full period: +10,000%); the cumulative pp difference spans ±1,000 pp; the ending-value ratio spans ×0.33 to ×3 (full period: ×0.1 to ×10).</li>
+    <li>CAGR since ${s10.first_date}: S&amp;P total return ${s10.cagr_pct.spx_tr.toFixed(2)}%, S&amp;P price ${s10.cagr_pct.spx_px.toFixed(2)}%, Berkshire ${s10.cagr_pct.brk.toFixed(2)}%.
+      Berkshire beat the S&amp;P with dividends in ${(s10.share_brk_beats_spx_tr_1y * 100).toFixed(1)}% of pairs held at least 1 year (full period: ${(META.share_brk_beats_spx_tr_1y * 100).toFixed(1)}%).</li>
+  </ul>
+
+  <h2>Validation: calendar-year returns, %</h2>
+  <p>Downloaded data against the table on the first page of Berkshire's shareholder letter (Berkshire's per-share market value change, and the S&amp;P 500 with dividends).
+    The published Berkshire figure is for A shares, so unspliced BRK-A is the like-for-like check. Cells more than 0.1 pp off the published value are marked in red.
+    Full period CAGR: S&amp;P total return ${cg.spx_tr.toFixed(2)}%, S&amp;P price ${cg.spx_px.toFixed(2)}% (dividends add ${(cg.spx_tr - cg.spx_px).toFixed(2)} pp a year),
+    Berkshire ${cg.brk.toFixed(2)}%.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Year</th><th class="r">S&amp;P TR</th><th class="r">published</th><th class="r">BRK-A</th><th class="r">published</th><th class="r">BRK-B spliced</th><th class="r">S&amp;P price</th></tr>
+    ${rows}
+  </table></div>
+
+  <h2>Caveats</h2>
+  <ul>
+    <li>Yahoo's <code>^SP500TR</code> is used as the S&amp;P total-return series. It matches the published annual figures to within 0.05 pp.</li>
+    <li>No taxes, fees, or trading costs. Buying and selling are assumed at the closing price.</li>
+    <li>Month-end grid only: a buy or sell in mid-month falls between cells. The tooltip dates are the actual closes used.</li>
+    <li>The last column (${META.last_date}) is a partial month, and the current calendar year is left out of the validation table.</li>
+  </ul>
+  <p class="muted small">Data built ${fmtDate(new Date(META.built_at))}.</p>`;
+}
+
+const ALL = DATA.monthly;
+document.getElementById("subtitle").textContent =
+  `Monthly closes, ${fmtMonth(new Date(ALL.dates[0] + "T00:00:00Z"))} to ${fmtDate(new Date(ALL.dates[ALL.dates.length - 1] + "T00:00:00Z"))}. ` +
+  `S&P 500 with or without dividends; Berkshire B with A shares spliced in before May 1996.`;
+drawTech();
+for (const cfg of VIEWS) views.push(createView(cfg));
+// redraw the canvases when the viewer's theme changes
+const retheme = () => { loadTheme(); for (const v of views) v.redrawPanels(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme);
+new MutationObserver(retheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+</body>
+</html>
